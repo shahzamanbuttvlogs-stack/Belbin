@@ -1,0 +1,28 @@
+<resources>
+    <string name="app_name">Meri Growth Team</string>
+    <string name="dashboard_title">Meri Growth Team</string>
+    <string name="dashboard_subtitle">Aapke 6 Belbin AI Mentors • Pakistan</string>
+    <string name="dashboard_hero_badge">NO BUSINESS YET? NO PROBLEM</string>
+    <string name="dashboard_hero_title">Seekhein, Sochein, Shuru Karein</string>
+    <string name="dashboard_hero_body">Har decision ke liye 6 expert roles — rozana ka plan, free resources, hisab-kitab, ideas aur mentor support.</string>
+    <string name="team_meeting_cta_title">Team Meeting Shuru Karein</string>
+    <string name="team_meeting_cta_subtitle">All 6 bots sequential input • Bilal moderates</string>
+    <string name="section_team_members">Aapki Growth Team (6 Roles)</string>
+    <string name="chat_input_placeholder">Apna sawal ya goal likhein…</string>
+    <string name="chat_send_cd">Send message</string>
+    <string name="chat_reset_cd">Reset chat</string>
+    <string name="chat_back_cd">Back to dashboard</string>
+    <string name="chat_reset_dialog_title">Chat Reset Karein?</string>
+    <string name="chat_reset_dialog_body">%1$s ke sath saari purani chat delete ho jayegi. Kya aap naya session shuru karna chahte hain?</string>
+    <string name="action_reset">Reset</string>
+    <string name="action_cancel">Cancel</string>
+    <string name="action_retry">Dobara Try Karein</string>
+    <string name="meeting_title">Team Meeting</string>
+    <string name="meeting_subtitle">Bilal moderates • All 6 Belbin roles</string>
+    <string name="meeting_prompt_hint">Maslan: Main 0 investment se kaunsi skill seekh kar pehle mahine kamai shuru karoon?</string>
+    <string name="meeting_start_btn">Meeting Shuru Karein</string>
+    <string name="meeting_running_btn">Team baat kar rahi hai…</string>
+    <string name="meeting_new_btn">Nayi Meeting</string>
+    <string name="meeting_empty_title">Ek Decision Likhein, Poori Team Sunegi</string>
+    <string name="meeting_empty_body">Bilal meeting shuru karega, phir Sara, Zara, Munshi, Ali aur Ustad apni raaye denge — aur Bilal final plan summarize karega.</string>
+</resources>

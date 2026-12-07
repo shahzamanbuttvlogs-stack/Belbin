@@ -1,0 +1,6 @@
+{
+  "name": "Meri Growth Team",
+  "description": "Virtual team of 6 Belbin-role AI mentors in Roman Urdu + English for beginner entrepreneurs in Pakistan.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
