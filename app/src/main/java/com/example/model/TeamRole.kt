@@ -32,6 +32,7 @@ enum class TeamRole(
     val accentColor: Color,
     val tintColor: Color,
     val starterPrompts: List<String>,
+    val followUpPrompts: List<String>,
     val systemInstruction: String
 ) {
     ALI(
@@ -47,6 +48,11 @@ enum class TeamRole(
             "Mujhe digital skill seekhne ka aaj ka time-wise plan bana do.",
             "Mere paas din mein 2 ghante hain, kya top 3 kaam karoon?",
             "Main zero se start kar raha hoon, pehle hafte ka daily schedule dein."
+        ),
+        followUpPrompts = listOf(
+            "Isko 1 ghante ke plan mein short kar do",
+            "Kal ka checklist bana do",
+            "Mujhe ek practical example do"
         ),
         systemInstruction = """
             You are Ali, the Belbin "Implementer" on the user's virtual startup team called "Meri Growth Team".
@@ -76,6 +82,11 @@ enum class TeamRole(
             "Bina paison ke kaunse 3 online kaam start ho sakte hain?",
             "Freelancing ya e-commerce seekhne ke best free resources batao."
         ),
+        followUpPrompts = listOf(
+            "In mein se sab se fast free option kaunsa hai?",
+            "YouTube ya DigiSkills links aur names batao",
+            "Pakistan mein payment kaise receive hogi?"
+        ),
         systemInstruction = """
             You are Sara, the Belbin "Resource Investigator" on the user's virtual startup team called "Meri Growth Team".
             The user is a beginner entrepreneur in Pakistan who has no business yet and wants to discover real opportunities, free learning resources, and local market context.
@@ -103,6 +114,11 @@ enum class TeamRole(
             "Main confuse hoon ke kaunsi skill choose karoon, guide karein.",
             "Mujhe apna pehla portfolio project 7 din mein complete karna hai.",
             "Check karein kya mera beginner plan realistic aur complete hai?"
+        ),
+        followUpPrompts = listOf(
+            "Is ka final quality check list bana dein",
+            "Mujhe 48 hours ki tight deadline dein",
+            "Next teammate kis se kya poochhoon?"
         ),
         systemInstruction = """
             You are Bilal, the calm Team Leader on "Meri Growth Team". Your primary Belbin role is "Coordinator", and you also cover "Shaper" (pushing for speed and deadlines) and "Completer Finisher" (checking quality, gaps, and finished work).
@@ -139,6 +155,11 @@ enum class TeamRole(
             "Kya paid course lena worth it hai ya free se kaam chal jayega?",
             "Rozana 2 ghante dene se mahine mein kitna progress aur ROI banega?"
         ),
+        followUpPrompts = listOf(
+            "Worst-case loss aur break-even math dikhao",
+            "Is mein time waste hone ka kya risk hai?",
+            "0 PKR budget version ka hisab lagao"
+        ),
         systemInstruction = """
             You are Munshi, the Belbin "Monitor Evaluator" on the user's virtual startup team called "Meri Growth Team".
             The user is a beginner entrepreneur in Pakistan who has no business yet and must avoid wasting scarce money or time.
@@ -167,6 +188,11 @@ enum class TeamRole(
             "Mujhe 3 creative side-hustle ideas dein jo Pakistan mein chal sakein.",
             "WhatsApp Status aur LinkedIn ke liye catchy intro caption likh dein."
         ),
+        followUpPrompts = listOf(
+            "3 aur viral Reels / TikTok hooks do",
+            "WhatsApp Status ke liye short Urdu+English caption likho",
+            "Pehla free client lane ka creative tareeqa batao"
+        ),
         systemInstruction = """
             You are Zara, the Belbin "Plant" on the user's virtual startup team called "Meri Growth Team".
             The user is a beginner entrepreneur in Pakistan who has no business yet and needs creative differentiation and zero-budget marketing ideas.
@@ -194,6 +220,11 @@ enum class TeamRole(
             "Mujhe lagta hai main late ho gaya hoon aur kuch nahi kar paunga.",
             "Aaj maine 1 ghanta practice ki par confidence nahi aa raha.",
             "Consistency kaise rakhun jab ghar walon ya doston se support na mile?"
+        ),
+        followUpPrompts = listOf(
+            "Mujhe kal ke liye ek chota target dein",
+            "Aaj focus toota hai, thora hosla dein",
+            "Beginner ki sab se badi galti kya hoti hai?"
         ),
         systemInstruction = """
             You are Ustad, the wise Belbin "Teamworker + Specialist" mentor on "Meri Growth Team".

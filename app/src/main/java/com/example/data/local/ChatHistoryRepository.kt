@@ -13,14 +13,39 @@ class ChatHistoryRepository(private val dao: GrowthTeamDao) {
             rows.associate { it.roleId to it.count }
         }
 
-    suspend fun addMessage(roleId: String, isUser: Boolean, text: String) {
+    fun observeBookmarkedMessages(): Flow<List<ChatMessageEntity>> =
+        dao.observeBookmarkedMessages()
+
+    suspend fun addMessage(
+        roleId: String,
+        isUser: Boolean,
+        text: String,
+        attachmentType: String? = null,
+        attachmentLabel: String? = null,
+        sourcesData: String? = null,
+        thinkingSummary: String? = null,
+        codeOutput: String? = null
+    ) {
         dao.insertMessage(
             ChatMessageEntity(
                 roleId = roleId,
                 isUser = isUser,
-                text = text
+                text = text,
+                attachmentType = attachmentType,
+                attachmentLabel = attachmentLabel,
+                sourcesData = sourcesData,
+                thinkingSummary = thinkingSummary,
+                codeOutput = codeOutput
             )
         )
+    }
+
+    suspend fun setBookmark(messageId: Long, bookmarked: Boolean) {
+        dao.updateBookmark(messageId, bookmarked)
+    }
+
+    suspend fun deleteMessage(messageId: Long) {
+        dao.deleteMessageById(messageId)
     }
 
     suspend fun resetRoleChat(roleId: String) {

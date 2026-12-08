@@ -1,6 +1,13 @@
 package com.example.ui.screens
 
-import androidx.compose.foundation.BorderStroke
+import android.Manifest
+import android.content.pm.PackageManager
+import android.graphics.Bitmap
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -30,13 +37,18 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.Send
-import androidx.compose.material.icons.rounded.AutoAwesome
-import androidx.compose.material.icons.rounded.ErrorOutline
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.AddPhotoAlternate
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Description
+import androidx.compose.material.icons.rounded.GraphicEq
+import androidx.compose.material.icons.rounded.Image
+import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.FilterChip
@@ -48,6 +60,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SuggestionChip
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -58,22 +73,40 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
 import com.example.R
 import com.example.data.local.ChatMessageEntity
+import com.example.model.ChatCapabilitiesConfig
+import com.example.model.PendingDocumentAttachment
 import com.example.model.TeamRole
+import com.example.model.WebSourceSerializer
 import com.example.ui.BotChatUiState
+import com.example.ui.VoiceUiState
+import com.example.ui.components.CanvasEditorSheet
+import com.example.ui.components.ChatBubbleItem
+import com.example.ui.components.ChatErrorBanner
+import com.example.ui.components.EmptyRoleChatState
+import com.example.ui.components.PerBotCapabilityStrip
+import com.example.ui.components.PromptLibrarySheet
+import com.example.ui.components.RoleTypingBubble
+import com.example.ui.components.VoiceTalkSheet
+import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -81,16 +114,88 @@ fun ChatScreen(
     activeRole: TeamRole,
     messages: List<ChatMessageEntity>,
     chatUiState: BotChatUiState,
+    voiceUiState: VoiceUiState,
+    capabilities: ChatCapabilitiesConfig,
+    speakingKey: String?,
+    pendingImageBitmap: Bitmap?,
+    pendingDocument: PendingDocumentAttachment?,
+    openVoiceTalkInitially: Boolean = false,
+    onVoiceTalkInitialConsumed: () -> Unit = {},
     onSelectRole: (TeamRole) -> Unit,
+    onToggleLiveWeb: () -> Unit,
+    onToggleCodeMath: () -> Unit,
+    onToggleDeepThink: () -> Unit,
+    onOpenImageStudio: () -> Unit,
+    onOpenCalculator: () -> Unit,
     onSendMessage: (String) -> Unit,
+    onAttachImageUri: (Uri) -> Unit,
+    onClearPendingImage: () -> Unit,
+    onAttachDocumentUri: (Uri) -> Unit,
+    onClearPendingDocument: () -> Unit,
+    onStartVoiceRecording: (isVoiceTalkMode: Boolean) -> Unit,
+    onStopAndSendVoice: (isVoiceTalkMode: Boolean, autoSpeakReply: Boolean) -> Unit,
+    onCancelVoiceRecording: () -> Unit,
+    onClearVoiceError: () -> Unit,
+    onToggleSpeak: (key: String, text: String) -> Unit,
+    onStopSpeaking: () -> Unit,
+    onToggleBookmark: (messageId: Long, currentlyBookmarked: Boolean) -> Unit,
+    onRegenerateLast: () -> Unit,
     onResetChat: (TeamRole) -> Unit,
     onDismissError: () -> Unit,
     onBack: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    var inputText by rememberSaveable { mutableStateOf("") }
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val snackbarHostState = remember { SnackbarHostState() }
+
+    var inputText by rememberSaveable(activeRole.id) { mutableStateOf("") }
     var showResetDialog by remember { mutableStateOf(false) }
+    var showVoiceTalkSheet by remember { mutableStateOf(false) }
+    var showAttachMenu by remember { mutableStateOf(false) }
+    var showPromptLibrary by remember { mutableStateOf(false) }
+    var canvasDraftText by remember { mutableStateOf<String?>(null) }
+    var searchExpanded by remember { mutableStateOf(false) }
+    var searchQuery by rememberSaveable { mutableStateOf("") }
+
     val listState = rememberLazyListState()
+
+    val photoPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { uri -> uri?.let(onAttachImageUri) }
+
+    val docPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri -> uri?.let(onAttachDocumentUri) }
+
+    val micPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) {
+            onStartVoiceRecording(false)
+        } else {
+            scope.launch {
+                snackbarHostState.showSnackbar("Mic permission zaroori hai voice message ke liye.")
+            }
+        }
+    }
+
+    fun launchPhotoPicker() {
+        photoPickerLauncher.launch(
+            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+        )
+    }
+
+    fun launchDocPicker() {
+        docPickerLauncher.launch(arrayOf("application/pdf", "text/plain", "text/csv"))
+    }
+
+    LaunchedEffect(openVoiceTalkInitially) {
+        if (openVoiceTalkInitially) {
+            showVoiceTalkSheet = true
+            onVoiceTalkInitialConsumed()
+        }
+    }
 
     val isGeneratingForActiveRole = when (chatUiState) {
         is BotChatUiState.Loading -> chatUiState.roleId == activeRole.id
@@ -98,12 +203,66 @@ fun ChatScreen(
         else -> false
     }
     val anyGenerating = chatUiState is BotChatUiState.Loading || chatUiState is BotChatUiState.Streaming
+    val isInlineRecording = voiceUiState is VoiceUiState.Recording && !voiceUiState.isVoiceTalkMode
 
-    LaunchedEffect(messages.size, chatUiState, activeRole) {
-        val totalItems = messages.size + if (isGeneratingForActiveRole) 1 else 0
-        if (totalItems > 0) {
-            listState.animateScrollToItem(totalItems - 1)
+    val displayedMessages = remember(messages, searchExpanded, searchQuery) {
+        if (searchExpanded && searchQuery.isNotBlank()) {
+            messages.filter { it.text.contains(searchQuery, ignoreCase = true) }
+        } else {
+            messages
         }
+    }
+    val latestBotMessageId = remember(messages) {
+        messages.lastOrNull { !it.isUser }?.id
+    }
+
+    LaunchedEffect(displayedMessages.size, chatUiState, activeRole) {
+        if (!searchExpanded) {
+            val totalItems = displayedMessages.size + if (isGeneratingForActiveRole) 1 else 0
+            if (totalItems > 0) {
+                listState.animateScrollToItem(totalItems - 1)
+            }
+        }
+    }
+
+    if (showVoiceTalkSheet) {
+        val latestBotReply = messages.lastOrNull { !it.isUser }?.text
+        VoiceTalkSheet(
+            activeRole = activeRole,
+            latestBotReply = latestBotReply,
+            voiceUiState = voiceUiState,
+            isSpeaking = speakingKey != null,
+            onSelectRole = onSelectRole,
+            onStartRecording = { onStartVoiceRecording(true) },
+            onStopAndSend = { autoSpeak -> onStopAndSendVoice(true, autoSpeak) },
+            onCancelRecording = onCancelVoiceRecording,
+            onStopSpeaking = onStopSpeaking,
+            onReplayLatest = { txt -> onToggleSpeak("voice_talk_replay", txt) },
+            onClearError = onClearVoiceError,
+            onDismiss = { showVoiceTalkSheet = false }
+        )
+    }
+
+    if (showPromptLibrary) {
+        PromptLibrarySheet(
+            onPickPrompt = { selectedPrompt ->
+                inputText = selectedPrompt
+            },
+            onDismiss = { showPromptLibrary = false }
+        )
+    }
+
+    canvasDraftText?.let { draft ->
+        CanvasEditorSheet(
+            title = "${activeRole.displayName} • Edit & Share Draft",
+            initialText = draft,
+            onCopied = {
+                scope.launch {
+                    snackbarHostState.showSnackbar("Canvas draft copied!")
+                }
+            },
+            onDismiss = { canvasDraftText = null }
+        )
     }
 
     if (showResetDialog) {
@@ -111,12 +270,7 @@ fun ChatScreen(
             onDismissRequest = { showResetDialog = false },
             title = { Text(stringResource(R.string.chat_reset_dialog_title)) },
             text = {
-                Text(
-                    stringResource(
-                        R.string.chat_reset_dialog_body,
-                        activeRole.displayName
-                    )
-                )
+                Text(stringResource(R.string.chat_reset_dialog_body, activeRole.displayName))
             },
             confirmButton = {
                 TextButton(
@@ -143,11 +297,10 @@ fun ChatScreen(
     Scaffold(
         modifier = modifier.fillMaxSize(),
         containerColor = MaterialTheme.colorScheme.background,
+        snackbarHost = { SnackbarHost(snackbarHostState) },
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         topBar = {
-            Column(
-                modifier = Modifier.background(MaterialTheme.colorScheme.surface)
-            ) {
+            Column(modifier = Modifier.background(MaterialTheme.colorScheme.surface)) {
                 TopAppBar(
                     colors = TopAppBarDefaults.topAppBarColors(
                         containerColor = MaterialTheme.colorScheme.surface,
@@ -168,8 +321,8 @@ fun ChatScreen(
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Box(
                                 modifier = Modifier
-                                    .size(38.dp)
-                                    .clip(RoundedCornerShape(11.dp))
+                                    .size(36.dp)
+                                    .clip(RoundedCornerShape(10.dp))
                                     .background(activeRole.tintColor),
                                 contentAlignment = Alignment.Center
                             ) {
@@ -177,7 +330,7 @@ fun ChatScreen(
                                     imageVector = activeRole.icon,
                                     contentDescription = activeRole.displayName,
                                     tint = activeRole.accentColor,
-                                    modifier = Modifier.size(21.dp)
+                                    modifier = Modifier.size(20.dp)
                                 )
                             }
                             Spacer(modifier = Modifier.width(10.dp))
@@ -188,14 +341,37 @@ fun ChatScreen(
                                     fontWeight = FontWeight.Bold
                                 )
                                 Text(
-                                    text = "${activeRole.belbinTitle} • ${activeRole.roleBadge}",
+                                    text = "${activeRole.belbinTitle} • Voice & Tools",
                                     style = MaterialTheme.typography.labelSmall,
-                                    color = activeRole.accentColor
+                                    color = MaterialTheme.colorScheme.primary
                                 )
                             }
                         }
                     },
                     actions = {
+                        IconButton(
+                            onClick = {
+                                searchExpanded = !searchExpanded
+                                if (!searchExpanded) searchQuery = ""
+                            },
+                            modifier = Modifier.testTag("chat_search_button")
+                        ) {
+                            Icon(
+                                imageVector = if (searchExpanded) Icons.Rounded.Close else Icons.Rounded.Search,
+                                contentDescription = "Search chat"
+                            )
+                        }
+                        IconButton(
+                            onClick = { showVoiceTalkSheet = true },
+                            enabled = !anyGenerating,
+                            modifier = Modifier.testTag("voice_talk_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.GraphicEq,
+                                contentDescription = stringResource(R.string.voice_talk_cd),
+                                tint = MaterialTheme.colorScheme.primary
+                            )
+                        }
                         IconButton(
                             onClick = { showResetDialog = true },
                             enabled = !anyGenerating && messages.isNotEmpty(),
@@ -208,6 +384,19 @@ fun ChatScreen(
                         }
                     }
                 )
+
+                if (searchExpanded) {
+                    OutlinedTextField(
+                        value = searchQuery,
+                        onValueChange = { searchQuery = it },
+                        placeholder = { Text("Chat mein dhoondein…") },
+                        singleLine = true,
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 4.dp)
+                    )
+                }
 
                 // Horizontal 6-tab role switcher strip
                 LazyRow(
@@ -242,7 +431,7 @@ fun ChatScreen(
                             colors = FilterChipDefaults.filterChipColors(
                                 selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
                                 selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                                selectedLeadingIconColor = role.accentColor
+                                selectedLeadingIconColor = MaterialTheme.colorScheme.primary
                             ),
                             modifier = Modifier.testTag("role_tab_${role.id}")
                         )
@@ -267,70 +456,297 @@ fun ChatScreen(
                         .fillMaxWidth()
                         .navigationBarsPadding()
                         .imePadding()
-                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                        .padding(horizontal = 10.dp, vertical = 6.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .widthIn(max = 780.dp),
-                        verticalAlignment = Alignment.Bottom,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        OutlinedTextField(
-                            value = inputText,
-                            onValueChange = { inputText = it },
-                            placeholder = {
-                                Text(
-                                    text = stringResource(R.string.chat_input_placeholder),
-                                    style = MaterialTheme.typography.bodyMedium
-                                )
-                            },
-                            shape = RoundedCornerShape(24.dp),
-                            maxLines = 4,
-                            keyboardOptions = KeyboardOptions(
-                                capitalization = KeyboardCapitalization.Sentences,
-                                imeAction = ImeAction.Send
-                            ),
-                            keyboardActions = KeyboardActions(
-                                onSend = {
-                                    if (inputText.isNotBlank() && !anyGenerating) {
-                                        onSendMessage(inputText)
-                                        inputText = ""
+                    // Visible Per-Bot Feature Bar (Voice Talk, Photo, PDF, Live Web, Calc/Code, Deep Think, Image, Smart Calc, Prompts)
+                    PerBotCapabilityStrip(
+                        activeRole = activeRole,
+                        capabilities = capabilities,
+                        isBusy = anyGenerating,
+                        onOpenVoiceTalk = { showVoiceTalkSheet = true },
+                        onPickPhoto = ::launchPhotoPicker,
+                        onPickDocument = ::launchDocPicker,
+                        onToggleLiveWeb = onToggleLiveWeb,
+                        onToggleCodeMath = onToggleCodeMath,
+                        onToggleDeepThink = onToggleDeepThink,
+                        onOpenImageStudio = onOpenImageStudio,
+                        onOpenCalculator = onOpenCalculator,
+                        onOpenPromptLibrary = { showPromptLibrary = true },
+                        modifier = Modifier.widthIn(max = 780.dp)
+                    )
+
+                    // Pending Image or Document Preview
+                    if (pendingImageBitmap != null || pendingDocument != null) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .widthIn(max = 780.dp)
+                                .padding(horizontal = 4.dp, vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            if (pendingImageBitmap != null) {
+                                Box {
+                                    Image(
+                                        bitmap = pendingImageBitmap.asImageBitmap(),
+                                        contentDescription = "Selected photo preview",
+                                        contentScale = ContentScale.Crop,
+                                        modifier = Modifier
+                                            .size(56.dp)
+                                            .clip(RoundedCornerShape(12.dp))
+                                    )
+                                    Surface(
+                                        onClick = onClearPendingImage,
+                                        shape = CircleShape,
+                                        color = Color(0xCC000000),
+                                        modifier = Modifier
+                                            .align(Alignment.TopEnd)
+                                            .padding(2.dp)
+                                            .size(20.dp)
+                                    ) {
+                                        Box(contentAlignment = Alignment.Center) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.Close,
+                                                contentDescription = "Remove photo",
+                                                tint = Color.White,
+                                                modifier = Modifier.size(12.dp)
+                                            )
+                                        }
                                     }
                                 }
-                            ),
-                            colors = OutlinedTextFieldDefaults.colors(
-                                focusedBorderColor = MaterialTheme.colorScheme.primary,
-                                unfocusedBorderColor = MaterialTheme.colorScheme.outline,
-                                focusedContainerColor = MaterialTheme.colorScheme.background,
-                                unfocusedContainerColor = MaterialTheme.colorScheme.background
-                            ),
-                            modifier = Modifier
-                                .weight(1f)
-                                .testTag("chat_message_input")
-                        )
-
-                        FilledIconButton(
-                            onClick = {
-                                if (inputText.isNotBlank() && !anyGenerating) {
-                                    onSendMessage(inputText)
-                                    inputText = ""
+                            }
+                            if (pendingDocument != null) {
+                                Surface(
+                                    shape = RoundedCornerShape(12.dp),
+                                    color = MaterialTheme.colorScheme.primaryContainer,
+                                    modifier = Modifier.weight(1f, fill = false)
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Icon(
+                                            Icons.Rounded.Description,
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Text(
+                                            text = "${pendingDocument.fileName} (${pendingDocument.sizeKb} KB)",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            maxLines = 1
+                                        )
+                                        Spacer(modifier = Modifier.width(4.dp))
+                                        IconButton(
+                                            onClick = onClearPendingDocument,
+                                            modifier = Modifier.size(20.dp)
+                                        ) {
+                                            Icon(
+                                                Icons.Rounded.Close,
+                                                contentDescription = "Remove document",
+                                                modifier = Modifier.size(14.dp)
+                                            )
+                                        }
+                                    }
                                 }
-                            },
-                            enabled = inputText.isNotBlank() && !anyGenerating,
-                            colors = IconButtonDefaults.filledIconButtonColors(
-                                containerColor = MaterialTheme.colorScheme.primary,
-                                contentColor = Color.White
-                            ),
+                            }
+                        }
+                    }
+
+                    if (isInlineRecording && voiceUiState is VoiceUiState.Recording) {
+                        Row(
                             modifier = Modifier
-                                .size(50.dp)
-                                .testTag("chat_send_button")
+                                .fillMaxWidth()
+                                .widthIn(max = 780.dp)
+                                .clip(RoundedCornerShape(24.dp))
+                                .background(MaterialTheme.colorScheme.primaryContainer)
+                                .padding(horizontal = 12.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
                         ) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Rounded.Send,
-                                contentDescription = stringResource(R.string.chat_send_cd)
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Mic,
+                                    contentDescription = null,
+                                    tint = Color(0xFFDC2626)
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(
+                                    text = "${activeRole.displayName} sun raha hai (${voiceUiState.elapsedSeconds}s)…",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer
+                                )
+                            }
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                TextButton(onClick = onCancelVoiceRecording) {
+                                    Text("Cancel")
+                                }
+                                FilledIconButton(
+                                    onClick = { onStopAndSendVoice(false, false) },
+                                    colors = IconButtonDefaults.filledIconButtonColors(
+                                        containerColor = MaterialTheme.colorScheme.primary,
+                                        contentColor = Color.White
+                                    ),
+                                    modifier = Modifier.size(44.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.AutoMirrored.Rounded.Send,
+                                        contentDescription = "Send voice message"
+                                    )
+                                }
+                            }
+                        }
+                    } else {
+                        val hasPayload = inputText.isNotBlank() || pendingImageBitmap != null || pendingDocument != null
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .widthIn(max = 780.dp),
+                            verticalAlignment = Alignment.Bottom,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Box {
+                                IconButton(
+                                    onClick = { showAttachMenu = true },
+                                    enabled = !anyGenerating,
+                                    modifier = Modifier
+                                        .size(44.dp)
+                                        .testTag("attach_menu_button")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Add,
+                                        contentDescription = stringResource(R.string.attach_menu_cd),
+                                        tint = MaterialTheme.colorScheme.primary
+                                    )
+                                }
+
+                                DropdownMenu(
+                                    expanded = showAttachMenu,
+                                    onDismissRequest = { showAttachMenu = false }
+                                ) {
+                                    DropdownMenuItem(
+                                        text = { Text("Photo / Screenshot") },
+                                        leadingIcon = { Icon(Icons.Rounded.AddPhotoAlternate, contentDescription = null) },
+                                        onClick = {
+                                            showAttachMenu = false
+                                            launchPhotoPicker()
+                                        }
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text("PDF / Document Q&A") },
+                                        leadingIcon = { Icon(Icons.Rounded.Description, contentDescription = null) },
+                                        onClick = {
+                                            showAttachMenu = false
+                                            launchDocPicker()
+                                        }
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text("Create AI Image") },
+                                        leadingIcon = { Icon(Icons.Rounded.Image, contentDescription = null) },
+                                        onClick = {
+                                            showAttachMenu = false
+                                            onOpenImageStudio()
+                                        }
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text("${activeRole.displayName} Voice Talk") },
+                                        leadingIcon = { Icon(Icons.Rounded.GraphicEq, contentDescription = null) },
+                                        onClick = {
+                                            showAttachMenu = false
+                                            showVoiceTalkSheet = true
+                                        }
+                                    )
+                                }
+                            }
+
+                            IconButton(
+                                onClick = ::launchPhotoPicker,
+                                enabled = !anyGenerating,
+                                modifier = Modifier
+                                    .size(44.dp)
+                                    .testTag("chat_photo_upload_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.AddPhotoAlternate,
+                                    contentDescription = stringResource(R.string.attach_photo_cd),
+                                    tint = MaterialTheme.colorScheme.primary
+                                )
+                            }
+
+                            OutlinedTextField(
+                                value = inputText,
+                                onValueChange = { inputText = it },
+                                placeholder = {
+                                    Text(
+                                        text = "${activeRole.displayName} ko sawal ya pic bhejein…",
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        maxLines = 1
+                                    )
+                                },
+                                shape = RoundedCornerShape(24.dp),
+                                maxLines = 4,
+                                keyboardOptions = KeyboardOptions(
+                                    capitalization = KeyboardCapitalization.Sentences,
+                                    imeAction = ImeAction.Send
+                                ),
+                                keyboardActions = KeyboardActions(
+                                    onSend = {
+                                        if (hasPayload && !anyGenerating) {
+                                            onSendMessage(inputText)
+                                            inputText = ""
+                                        }
+                                    }
+                                ),
+                                colors = OutlinedTextFieldDefaults.colors(
+                                    focusedBorderColor = MaterialTheme.colorScheme.primary,
+                                    unfocusedBorderColor = MaterialTheme.colorScheme.outline,
+                                    focusedContainerColor = MaterialTheme.colorScheme.background,
+                                    unfocusedContainerColor = MaterialTheme.colorScheme.background
+                                ),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("chat_message_input")
                             )
+
+                            FilledIconButton(
+                                onClick = {
+                                    if (hasPayload) {
+                                        if (!anyGenerating) {
+                                            onSendMessage(inputText)
+                                            inputText = ""
+                                        }
+                                    } else if (!anyGenerating) {
+                                        val hasPerm = ContextCompat.checkSelfPermission(
+                                            context,
+                                            Manifest.permission.RECORD_AUDIO
+                                        ) == PackageManager.PERMISSION_GRANTED
+                                        if (hasPerm) {
+                                            onStartVoiceRecording(false)
+                                        } else {
+                                            micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                                        }
+                                    }
+                                },
+                                enabled = !anyGenerating,
+                                colors = IconButtonDefaults.filledIconButtonColors(
+                                    containerColor = MaterialTheme.colorScheme.primary,
+                                    contentColor = MaterialTheme.colorScheme.onPrimary
+                                ),
+                                modifier = Modifier
+                                    .size(48.dp)
+                                    .testTag(if (hasPayload) "chat_send_button" else "voice_mic_button")
+                            ) {
+                                Icon(
+                                    imageVector = if (hasPayload) Icons.AutoMirrored.Rounded.Send else Icons.Rounded.Mic,
+                                    contentDescription = if (hasPayload) {
+                                        stringResource(R.string.chat_send_cd)
+                                    } else {
+                                        stringResource(R.string.voice_mic_cd)
+                                    }
+                                )
+                            }
                         }
                     }
                 }
@@ -349,20 +765,26 @@ fun ChatScreen(
                     .widthIn(max = 780.dp)
             ) {
                 if (chatUiState is BotChatUiState.Error && chatUiState.roleId == activeRole.id) {
-                    ErrorNoticeBanner(
+                    ChatErrorBanner(
                         message = chatUiState.message,
                         onDismiss = onDismissError
                     )
                 }
 
-                if (messages.isEmpty() && !isGeneratingForActiveRole) {
+                if (displayedMessages.isEmpty() && !isGeneratingForActiveRole) {
                     EmptyRoleChatState(
                         role = activeRole,
+                        isSearching = searchExpanded && searchQuery.isNotBlank(),
                         onPickStarterPrompt = { prompt ->
                             if (!anyGenerating) {
                                 onSendMessage(prompt)
                             }
-                        }
+                        },
+                        onOpenVoiceTalk = { showVoiceTalkSheet = true },
+                        onPickPhoto = ::launchPhotoPicker,
+                        onPickDocument = ::launchDocPicker,
+                        onOpenImageStudio = onOpenImageStudio,
+                        onOpenCalculator = onOpenCalculator
                     )
                 } else {
                     LazyColumn(
@@ -371,273 +793,75 @@ fun ChatScreen(
                         contentPadding = PaddingValues(horizontal = 14.dp, vertical = 14.dp),
                         verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        items(messages, key = { it.id }) { msg ->
-                            ChatBubble(
+                        items(displayedMessages, key = { it.id }) { msg ->
+                            val speakKey = "chat_${msg.id}"
+                            val parsedSources = remember(msg.sourcesData) {
+                                WebSourceSerializer.decode(msg.sourcesData)
+                            }
+                            ChatBubbleItem(
                                 role = activeRole,
                                 isUser = msg.isUser,
                                 text = msg.text,
-                                isStreaming = false
+                                attachmentType = msg.attachmentType,
+                                attachmentLabel = msg.attachmentLabel,
+                                sources = parsedSources,
+                                thinkingSummary = msg.thinkingSummary,
+                                codeOutput = msg.codeOutput,
+                                isBookmarked = msg.isBookmarked,
+                                isSpeaking = speakingKey == speakKey,
+                                isStreaming = false,
+                                isLatestBotMessage = !msg.isUser && msg.id == latestBotMessageId,
+                                onToggleSpeak = { onToggleSpeak(speakKey, msg.text) },
+                                onToggleBookmark = { onToggleBookmark(msg.id, msg.isBookmarked) },
+                                onOpenCanvas = { canvasDraftText = msg.text },
+                                onRegenerate = onRegenerateLast,
+                                onCopied = {
+                                    scope.launch {
+                                        snackbarHostState.showSnackbar("Copied to clipboard")
+                                    }
+                                }
                             )
+                        }
+
+                        if (!anyGenerating && !searchExpanded && latestBotMessageId != null) {
+                            item(key = "followup_chips") {
+                                LazyRow(
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    contentPadding = PaddingValues(vertical = 4.dp)
+                                ) {
+                                    itemsIndexed(activeRole.followUpPrompts) { idx, followUp ->
+                                        SuggestionChip(
+                                            onClick = { onSendMessage(followUp) },
+                                            label = {
+                                                Text(
+                                                    text = followUp,
+                                                    style = MaterialTheme.typography.labelSmall
+                                                )
+                                            },
+                                            modifier = Modifier.testTag("followup_chip_$idx")
+                                        )
+                                    }
+                                }
+                            }
                         }
 
                         if (chatUiState is BotChatUiState.Loading && chatUiState.roleId == activeRole.id) {
                             item(key = "loading_indicator") {
-                                TypingBubble(role = activeRole)
+                                RoleTypingBubble(role = activeRole)
                             }
                         } else if (chatUiState is BotChatUiState.Streaming && chatUiState.roleId == activeRole.id) {
                             item(key = "streaming_bubble") {
-                                ChatBubble(
+                                ChatBubbleItem(
                                     role = activeRole,
                                     isUser = false,
                                     text = chatUiState.text,
+                                    thinkingSummary = chatUiState.thinkingSummary,
                                     isStreaming = true
                                 )
                             }
                         }
                     }
                 }
-            }
-        }
-    }
-}
-
-@Composable
-private fun EmptyRoleChatState(
-    role: TeamRole,
-    onPickStarterPrompt: (String) -> Unit
-) {
-    LazyColumn(
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(18.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
-        item {
-            Card(
-                shape = RoundedCornerShape(22.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column(modifier = Modifier.padding(18.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Box(
-                            modifier = Modifier
-                                .size(50.dp)
-                                .clip(RoundedCornerShape(15.dp))
-                                .background(role.tintColor),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                imageVector = role.icon,
-                                contentDescription = role.displayName,
-                                tint = role.accentColor,
-                                modifier = Modifier.size(28.dp)
-                            )
-                        }
-                        Spacer(modifier = Modifier.width(12.dp))
-                        Column {
-                            Text(
-                                text = "Assalam-o-Alaikum Boss!",
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold
-                            )
-                            Text(
-                                text = "Main ${role.displayName} hoon — ${role.belbinTitle}",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = role.accentColor,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                        }
-                    }
-                    Spacer(modifier = Modifier.height(10.dp))
-                    Text(
-                        text = role.shortUrduTagline + ". Koi bhi sawal poochhein ya neeche se ek starter prompt tap karein:",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-            }
-        }
-
-        itemsIndexed(role.starterPrompts) { index, prompt ->
-            Card(
-                onClick = { onPickStarterPrompt(prompt) },
-                shape = RoundedCornerShape(16.dp),
-                colors = CardDefaults.cardColors(
-                    containerColor = MaterialTheme.colorScheme.surfaceVariant
-                ),
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("starter_prompt_$index")
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.AutoAwesome,
-                        contentDescription = null,
-                        tint = role.accentColor,
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Spacer(modifier = Modifier.width(10.dp))
-                    Text(
-                        text = prompt,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun ChatBubble(
-    role: TeamRole,
-    isUser: Boolean,
-    text: String,
-    isStreaming: Boolean
-) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = if (isUser) Arrangement.End else Arrangement.Start
-    ) {
-        if (isUser) {
-            Surface(
-                shape = RoundedCornerShape(
-                    topStart = 18.dp,
-                    topEnd = 4.dp,
-                    bottomStart = 18.dp,
-                    bottomEnd = 18.dp
-                ),
-                color = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.widthIn(max = 320.dp)
-            ) {
-                Text(
-                    text = text,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onPrimary,
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
-                )
-            }
-        } else {
-            Surface(
-                shape = RoundedCornerShape(
-                    topStart = 4.dp,
-                    topEnd = 18.dp,
-                    bottomStart = 18.dp,
-                    bottomEnd = 18.dp
-                ),
-                color = MaterialTheme.colorScheme.surface,
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                tonalElevation = 1.dp,
-                modifier = Modifier.widthIn(max = 340.dp)
-            ) {
-                Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(22.dp)
-                                .clip(CircleShape)
-                                .background(role.tintColor),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                imageVector = role.icon,
-                                contentDescription = null,
-                                tint = role.accentColor,
-                                modifier = Modifier.size(14.dp)
-                            )
-                        }
-                        Text(
-                            text = "${role.displayName} • ${role.belbinTitle}",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = role.accentColor,
-                            fontWeight = FontWeight.Bold
-                        )
-                        if (isStreaming) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(12.dp),
-                                strokeWidth = 2.dp,
-                                color = role.accentColor
-                            )
-                        }
-                    }
-                    Spacer(modifier = Modifier.height(6.dp))
-                    Text(
-                        text = text,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun TypingBubble(role: TeamRole) {
-    Surface(
-        shape = RoundedCornerShape(16.dp),
-        color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
-    ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            CircularProgressIndicator(
-                modifier = Modifier.size(16.dp),
-                strokeWidth = 2.dp,
-                color = role.accentColor
-            )
-            Text(
-                text = "${role.displayName} soch raha hai…",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        }
-    }
-}
-
-@Composable
-private fun ErrorNoticeBanner(
-    message: String,
-    onDismiss: () -> Unit
-) {
-    Surface(
-        color = MaterialTheme.colorScheme.errorContainer,
-        shape = RoundedCornerShape(14.dp),
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 14.dp, vertical = 8.dp)
-            .testTag("chat_error_banner")
-    ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Icon(
-                imageVector = Icons.Rounded.ErrorOutline,
-                contentDescription = "Error",
-                tint = MaterialTheme.colorScheme.error,
-                modifier = Modifier.size(20.dp)
-            )
-            Spacer(modifier = Modifier.width(8.dp))
-            Text(
-                text = message,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurface,
-                modifier = Modifier.weight(1f)
-            )
-            TextButton(onClick = onDismiss) {
-                Text("OK")
             }
         }
     }

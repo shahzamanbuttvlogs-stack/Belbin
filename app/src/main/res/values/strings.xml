@@ -25,4 +25,19 @@
     <string name="meeting_new_btn">Nayi Meeting</string>
     <string name="meeting_empty_title">Ek Decision Likhein, Poori Team Sunegi</string>
     <string name="meeting_empty_body">Bilal meeting shuru karega, phir Sara, Zara, Munshi, Ali aur Ustad apni raaye denge — aur Bilal final plan summarize karega.</string>
+    <string name="voice_talk_title">Voice Talk</string>
+    <string name="voice_talk_cd">Open Voice Talk mode</string>
+    <string name="attach_photo_cd">Attach photo</string>
+    <string name="voice_mic_cd">Record voice message</string>
+    <string name="saved_notes_title">Saved Notes</string>
+    <string name="saved_notes_empty">Abhi koi note save nahi hai. Kisi bhi bot ke jawab par bookmark icon dabayein.</string>
+    <string name="nav_team">Team</string>
+    <string name="nav_study">Study Hub</string>
+    <string name="nav_automate">Apps &amp; Auto</string>
+    <string name="study_hub_title">Study Studio</string>
+    <string name="study_hub_subtitle">Poori tayyari ek jagah • Notes, Flashcards, Quiz &amp; Timer</string>
+    <string name="automation_hub_title">Connected Apps &amp; Auto</string>
+    <string name="automation_hub_subtitle">Gmail, Calendar, Alarms &amp; Study Workflows</string>
+    <string name="toggle_theme_cd">Toggle light or night study theme</string>
+    <string name="attach_menu_cd">Open attachment and AI tools menu</string>
 </resources>

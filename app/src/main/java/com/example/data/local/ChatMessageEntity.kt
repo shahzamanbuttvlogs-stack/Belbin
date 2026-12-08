@@ -9,5 +9,11 @@ data class ChatMessageEntity(
     val roleId: String,
     val isUser: Boolean,
     val text: String,
-    val timestamp: Long = System.currentTimeMillis()
+    val timestamp: Long = System.currentTimeMillis(),
+    val attachmentType: String? = null,
+    val attachmentLabel: String? = null,
+    val isBookmarked: Boolean = false,
+    val sourcesData: String? = null,
+    val thinkingSummary: String? = null,
+    val codeOutput: String? = null
 )
